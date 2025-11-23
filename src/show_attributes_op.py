@@ -106,6 +106,8 @@ class ShowAttributesOp(Operator):
         return True
 
     def _draw_handler(self, context: Context):
+        if not ShowAttributesOp.poll(context):
+            return # Don't crash if the user leaves edit mode
         obj = context.edit_object
         if not self._data:
             return
@@ -144,6 +146,9 @@ class ShowAttributesOp(Operator):
         return {"RUNNING_MODAL"}
 
     def modal(self, context: Context, event):
+        if not ShowAttributesOp.poll(context):
+            self._stop_hook()
+            return {"CANCELLED"}
         context.area.tag_redraw()
         if (
             event.type in {"RIGHTMOUSE", "ESC"}

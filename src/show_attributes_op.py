@@ -14,6 +14,7 @@ from bpy.types import (
     RegionView3D,
     SpaceView3D,
 )
+from bpy.app.handlers import depsgraph_update_post
 from bpy_extras import view3d_utils
 from mathutils import Vector
 
@@ -27,7 +28,6 @@ _MAX_ITEMS = 100  # don't go mad with large meshes
 class _AttributeValue:
     pos: Vector
     value: str
-
 
 class ShowAttributesOp(Operator):
     bl_idname = "mesh.show_attributes"
@@ -46,12 +46,17 @@ class ShowAttributesOp(Operator):
         self._handle = SpaceView3D.draw_handler_add(
             self._draw_handler, (context,), "WINDOW", "POST_PIXEL"
         )
+        depsgraph_update_post.append(self._depsgraph_hook)
 
     def _stop_hook(self):
-        if self._handle is None:
-            return
-        bpy.types.SpaceView3D.draw_handler_remove(self._handle, "WINDOW")
-        self._handle = None
+        if self._depsgraph_hook in depsgraph_update_post:
+            depsgraph_update_post.remove(self._depsgraph_hook)
+        if not self._handle is None:
+            bpy.types.SpaceView3D.draw_handler_remove(self._handle, "WINDOW")
+            self._handle = None
+    
+    def _depsgraph_hook(self, _1, _2):
+        self._attribute_index = -1 # Force update; View is already redrawing
 
     @classmethod
     def poll(cls, context):
@@ -106,6 +111,8 @@ class ShowAttributesOp(Operator):
         return True
 
     def _draw_handler(self, context: Context):
+        if not ShowAttributesOp.poll(context):
+            return # Don't crash if the user leaves edit mode
         obj = context.edit_object
         if not self._data:
             return
@@ -144,6 +151,9 @@ class ShowAttributesOp(Operator):
         return {"RUNNING_MODAL"}
 
     def modal(self, context: Context, event):
+        if not ShowAttributesOp.poll(context):
+            self._stop_hook()
+            return {"CANCELLED"}
         context.area.tag_redraw()
         if (
             event.type in {"RIGHTMOUSE", "ESC"}

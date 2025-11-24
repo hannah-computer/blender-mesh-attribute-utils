@@ -15,18 +15,11 @@ from bmesh.types import (
     BMVertSeq,
     BMesh,
 )
-from bpy.props import (
-    BoolProperty,
-    CollectionProperty,
-    FloatProperty,
-    FloatVectorProperty,
-    IntProperty,
-    StringProperty,
-)
+from bpy.props import (CollectionProperty, BoolProperty)
 from bpy.types import Attribute, Context, Mesh, Operator
 from mathutils import Vector
 
-from .mesh_meta import AttributeProps, get_supported_attributes
+from .mesh_meta import AttributeProps, get_supported_attributes, fetch_attrs
 
 
 class BatchSetAttributesOp(Operator):
@@ -38,6 +31,7 @@ class BatchSetAttributesOp(Operator):
     bl_options = {"REGISTER", "UNDO_GROUPED"}
 
     props: CollectionProperty(type=AttributeProps, options={"HIDDEN"})
+    do_override_to_wm: BoolProperty(default=False, options={"HIDDEN"})
 
     @classmethod
     def poll(cls, context: Context):
@@ -55,29 +49,8 @@ class BatchSetAttributesOp(Operator):
         return False
 
     def invoke(self, context: Context, event):
-        self._fetch_attrs(context)
+        fetch_attrs(context, self.props)
         return context.window_manager.invoke_props_dialog(self)
-
-    def _fetch_attrs(self, context: Context):
-        o_mesh = context.object.data
-        b_mesh = bmesh.from_edit_mesh(o_mesh)
-        self.props.clear()
-
-        for attr in get_supported_attributes(o_mesh).values():
-            if attr.domain_meta.mode not in b_mesh.select_mode:
-                continue
-            domain, layer = attr.get_layer(b_mesh)
-            values = collections.Counter()
-            for element in domain:
-                if element.select:
-                    value = element[layer]
-                    values[attr.type_meta.to_prop(value)] += 1
-
-            prop = self.props.add()
-            prop.name = attr.name
-            prop.write = len(values) == 1
-            value = values.most_common(1)[0][0]
-            prop[attr.type_meta.field_name] = value
 
     def draw(self, context):
         self.layout.label(text="Only checked attributes are written.")
@@ -90,10 +63,16 @@ class BatchSetAttributesOp(Operator):
             r.prop(prop, attr.type_meta.field_name, text=prop.name)
 
     def execute(self, context):
+        # I can't seem to pass the list in directly when triggering the operator
+        # (I get TypeError: Converting py args to operator properties: MESH_OT_batch_set_attributes.props expected a each sequence member to be a dict for an RNA collection, not UpdatingAttributeProps)
+        # So, I pass a boolean in to override the source of the props list from local to window prop
+        # Hacky, but I don't see a way around it
+        props = context.window_manager.attribute_props if self.do_override_to_wm else self.props
+        
         report = []
         b_mesh = bmesh.from_edit_mesh(context.object.data)
         attrs = get_supported_attributes(context.object.data)
-        for prop in self.props:
+        for prop in props:
             if not prop.write:
                 continue
             attr = attrs[prop.name]
@@ -117,6 +96,5 @@ class BatchSetAttributesOp(Operator):
 
 
 CLASSES = [
-    AttributeProps,
     BatchSetAttributesOp,
 ]

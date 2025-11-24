@@ -6,6 +6,8 @@ from . import (
     show_attributes_op,
     rename_attribute_op,
     attribute_schema_op,
+    edit_attributes_panel,
+    mesh_meta,
 )
 
 bl_info = {
@@ -15,12 +17,16 @@ bl_info = {
 }
 
 _CLASSES = (
-    batch_set_attributes_op.CLASSES
+    mesh_meta.CLASSES
+    + batch_set_attributes_op.CLASSES
     + show_attributes_op.CLASSES
     + rename_attribute_op.CLASSES
     + attribute_schema_op.CLASSES
+    + edit_attributes_panel.CLASSES
 )
-
+_PROPS = (
+    edit_attributes_panel.PROPS
+)
 
 def _edit_mesh_menu_func(self, _context: Context):
     self.layout.operator(
@@ -32,7 +38,6 @@ def _edit_mesh_menu_func(self, _context: Context):
         icon="SPREADSHEET",
     )
 
-
 def _object_menu_func(self, _context: Context):
     self.layout.operator(
         rename_attribute_op.RenameAttributeOp.bl_idname,
@@ -43,16 +48,24 @@ def _object_menu_func(self, _context: Context):
         icon="SPREADSHEET",
     )
 
+@bpy.app.handlers.persistent
+def _depsgraph_update_func(_1, _2):
+    bpy.context.window_manager.edit_attrib_needs_depsgraph_update = True
 
 def register() -> None:
     for clazz in _CLASSES:
         bpy.utils.register_class(clazz)
+    for (prop_name, prop_value) in _PROPS:
+        setattr(bpy.types.WindowManager, prop_name, prop_value)
     bpy.types.VIEW3D_MT_edit_mesh.append(_edit_mesh_menu_func)
     bpy.types.VIEW3D_MT_object.append(_object_menu_func)
-
+    bpy.app.handlers.depsgraph_update_post.append(_depsgraph_update_func)
 
 def unregister() -> None:
     for clazz in _CLASSES:
         bpy.utils.unregister_class(clazz)
+    for (prop_name, _) in _PROPS:
+        delattr(bpy.types.WindowManager, prop_name)
     bpy.types.VIEW3D_MT_edit_mesh.remove(_edit_mesh_menu_func)
     bpy.types.VIEW3D_MT_object.remove(_object_menu_func)
+    bpy.app.handlers.depsgraph_update_post.remove(_depsgraph_update_func)

@@ -4,6 +4,7 @@ from typing import Any, Tuple
 
 import bmesh
 import bpy
+import collections
 from bmesh.types import (
     BMEdge,
     BMEdgeSeq,
@@ -117,7 +118,7 @@ TYPE_META = {
     # inaccessible in bmesh layers: FLOAT2, QUATERNION, FLOAT4X4, INT8, INT32_2D
 }
 
-
+# Attribute props for the batch UI
 class AttributeProps(bpy.types.PropertyGroup):
     name: StringProperty(name="name")
     write: BoolProperty(name="write")
@@ -128,6 +129,23 @@ class AttributeProps(bpy.types.PropertyGroup):
     int_value: IntProperty(name="int_value")
     bool_value: BoolProperty(name="bool_value")
     string_value: StringProperty(name="string_value")
+
+# This attribute class is used in the edit panel
+# Updates to these attribute props trigger a global update from the props stored in the window manager
+def do_update_from_panel(self, ctx):
+    for prop in ctx.window_manager.attribute_props:
+        prop.write = prop == self # Write only to the props being updated
+    bpy.ops.mesh.batch_set_attributes(do_override_to_wm = True)
+class UpdatingAttributeProps(AttributeProps):
+    name: StringProperty(name="name")
+    write: BoolProperty(name="write")
+
+    float_value: FloatProperty(name="float_value", update=do_update_from_panel)
+    float3_value: FloatVectorProperty(name="float3_value", size=3, update=do_update_from_panel)
+    color_value: FloatVectorProperty(name="color_value", size=4, subtype="COLOR", update=do_update_from_panel)
+    int_value: IntProperty(name="int_value", update=do_update_from_panel)
+    bool_value: BoolProperty(name="bool_value", update=do_update_from_panel)
+    string_value: StringProperty(name="string_value", update=do_update_from_panel)
 
 
 @dataclass
@@ -160,3 +178,30 @@ def get_supported_attributes(mesh: Mesh, selection=True) -> dict[str, AttributeM
             continue
         attrs[attr.name] = AttributeMeta(attr.name, domain_meta, type_meta)
     return attrs
+
+def fetch_attrs(context: Context, props: CollectionProperty(type=AttributeProps, options={"HIDDEN"})):
+    o_mesh = context.object.data
+    b_mesh = bmesh.from_edit_mesh(o_mesh)
+    props.clear()
+
+    for attr in get_supported_attributes(o_mesh).values():
+        if attr.domain_meta.mode not in b_mesh.select_mode:
+            continue
+        domain, layer = attr.get_layer(b_mesh)
+        values = collections.Counter()
+        for element in domain:
+            if element.select:
+                value = element[layer]
+                values[attr.type_meta.to_prop(value)] += 1
+
+        prop = props.add()
+        prop.name = attr.name
+        prop.write = len(values) == 1
+        value = values.most_common(1)[0][0]
+        prop[attr.type_meta.field_name] = value
+
+CLASSES = [
+    AttributeProps,
+    UpdatingAttributeProps,
+]
+
